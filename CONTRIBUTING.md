@@ -25,6 +25,7 @@ npm run smoke
 - A new template format needs a reader in `app/src/template-engine.js`, a case in `test/template-engine.test.mjs`, and a bundled example.
 - Geometry maths goes in `app/src/geometry.js` with a unit test, and stays free of canvas code.
 - Third-party code is bundled, not rewritten. Add it to `THIRD_PARTY.md` with its version and licence.
+- Keep the repository description-free: no product description, no screenshots, no feature list. Build and run instructions only.
 
 ## Licence
 

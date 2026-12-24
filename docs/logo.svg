@@ -1,7 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="BoothLab">
-  <rect width="128" height="128" rx="26" fill="#0b0b0d"/>
-  <rect x="24" y="16" width="80" height="96" rx="10" fill="#f5f1ea"/>
-  <rect x="34" y="26" width="60" height="24" rx="4" fill="#2f6df6"/>
-  <rect x="34" y="56" width="60" height="24" rx="4" fill="#2f6df6" opacity="0.55"/>
-  <rect x="34" y="86" width="60" height="16" rx="4" fill="#f2882b"/>
-</svg>

@@ -12,7 +12,7 @@ BoothLab is distributed under GPL-3.0-or-later. It bundles or links the componen
 
 Fabric.js is a development dependency: the renderer imports the vendored browser build in `app/vendor/fabric.mjs`, so nothing from `node_modules` ships with the app. Refresh the vendored file with `npm run vendor:fabric`. Fabric's own optional Node-side dependencies (`jsdom`, `canvas`) are never loaded by the app.
 
-The demo overlay (`app/assets/overlay-demo.png`) and the test photos (`app/assets/test-*.jpg`) were generated for this project and carry the project licence.
+The overlay (`app/assets/overlay-demo.png`) and the test frames (`app/assets/test-*.jpg`) were generated for this project and carry the project licence.
 
 ## Note on the licence choice
 

@@ -23,4 +23,4 @@ A full `npm audit` does report advisories in Fabric.js's optional Node-side depe
 
 - Builds are not code signed yet, so a downloaded build carries no publisher signature.
 - There is no auto-update channel yet. When one is added it must verify a signature before applying anything.
-- The file dialogs accept any path the operator picks. That is deliberate, and it means the app reads whatever is selected.
+- The file dialogs accept any path the user picks. That is deliberate, and it means the app reads whatever is selected.
