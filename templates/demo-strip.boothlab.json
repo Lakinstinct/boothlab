@@ -1,0 +1,41 @@
+{
+  "format": "boothlab.template/1",
+  "name": "Demo strip, three up",
+  "author": "BoothLab contributors",
+  "width": 600,
+  "height": 1800,
+  "dpi": 300,
+  "background": {
+    "color": "#F5F1EA"
+  },
+  "overlay": {
+    "image": "app/assets/overlay-demo.png",
+    "mode": "once"
+  },
+  "slots": [
+    {
+      "x": 18,
+      "y": 18,
+      "width": 564,
+      "height": 541,
+      "rotation": 0,
+      "applyFrame": true
+    },
+    {
+      "x": 18,
+      "y": 565,
+      "width": 564,
+      "height": 541,
+      "rotation": 0,
+      "applyFrame": true
+    },
+    {
+      "x": 18,
+      "y": 1110,
+      "width": 564,
+      "height": 541,
+      "rotation": 0,
+      "applyFrame": true
+    }
+  ]
+}
