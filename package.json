@@ -1,0 +1,22 @@
+{
+  "name": "boothlab",
+  "productName": "BoothLab",
+  "version": "0.1.0",
+  "description": "A desktop photo booth with a template engine and a canvas editor for print layouts.",
+  "license": "GPL-3.0-or-later",
+  "author": "BoothLab contributors",
+  "main": "electron/main.js",
+  "private": false,
+  "scripts": {
+    "start": "electron .",
+    "smoke": "electron . --smoke",
+    "test": "node --test test/*.test.mjs",
+    "vendor:fabric": "node scripts/vendor-fabric.mjs"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "fabric": "7.4.0"
+  },
+  "dependencies": {},
+  "type": "module"
+}
