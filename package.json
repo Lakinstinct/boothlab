@@ -10,7 +10,7 @@
   "scripts": {
     "start": "electron .",
     "smoke": "electron . --smoke",
-    "test": "node --test test/*.test.mjs",
+    "test": "node scripts/run-tests.mjs",
     "vendor:fabric": "node scripts/vendor-fabric.mjs"
   },
   "devDependencies": {
