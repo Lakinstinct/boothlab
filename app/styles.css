@@ -259,3 +259,86 @@ button[aria-pressed='true'] { background: var(--accent-soft); border-color: var(
   pointer-events: none;
 }
 .toast.show { opacity: 1; }
+
+/* Capture screen */
+.workspace { position: relative; }
+
+/* The capture screen carries its own rail, so the editor inspector steps aside. */
+.app.capture-open { grid-template-columns: 248px minmax(0, 1fr); }
+.app.capture-open .inspector { display: none; }
+
+.capture-rail .field { grid-template-columns: 1fr; gap: 4px; }
+
+.capture {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  z-index: 5;
+}
+
+.capture[hidden] { display: none; }
+
+.capture-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-raised);
+}
+
+.capture-head h1 { font-size: 13px; margin: 0; font-weight: 650; }
+.capture-head .group { display: flex; align-items: center; gap: var(--space-2); }
+.inline { color: var(--text-muted); font-size: 11px; }
+
+select, input[type='text'] {
+  font: inherit;
+  color: var(--text);
+  background: var(--bg-sunken);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 5px 7px;
+  min-width: 0;
+}
+
+.pill {
+  font-size: 11px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+}
+.pill.on { border-color: var(--accent); color: var(--accent); }
+.pill.bad { border-color: var(--danger); color: var(--danger); }
+
+.capture-body { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 288px; min-height: 0; }
+
+.live {
+  position: relative;
+  display: grid;
+  place-items: center;
+  background: #000;
+  overflow: hidden;
+}
+
+.live img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.live-placeholder { color: #8b8b95; font-size: 12px; }
+
+.countdown {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 120px;
+  font-weight: 700;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.35);
+}
+
+.capture-rail { border-left: 1px solid var(--border); background: var(--bg-raised); overflow-y: auto; padding-bottom: var(--space-4); }
+.shoot { width: 100%; padding: 12px; font-size: 14px; }
+.shots { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-2); }
+.shots img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 6px; border: 1px solid var(--border); }

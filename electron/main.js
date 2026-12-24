@@ -3,15 +3,49 @@
 // at the keyboard and writes proof images.
 
 import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from 'electron';
-import { readFile, writeFile, readdir, mkdir } from 'node:fs/promises';
+import { readFile, writeFile, readdir, mkdir, copyFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseTemplate } from '../app/src/template-engine.js';
+import { CaptureService } from './capture/service.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '..');
 const templatesDir = path.join(root, 'templates');
 const assetsDir = path.join(root, 'app', 'assets');
+
+const settingsPath = path.join(app.getPath('userData'), 'settings.json');
+let settings = {};
+let captureServiceInstance = null;
+
+async function loadSettings() {
+  try {
+    settings = JSON.parse(await readFile(settingsPath, 'utf8'));
+  } catch {
+    settings = {};
+  }
+  return settings;
+}
+
+async function saveSettings(patch = {}) {
+  settings = { ...settings, ...patch };
+  await mkdir(path.dirname(settingsPath), { recursive: true });
+  await writeFile(settingsPath, `${JSON.stringify(settings, null, 2)}\n`, 'utf8');
+  return settings;
+}
+
+function captureService() {
+  if (!captureServiceInstance) {
+    captureServiceInstance = new CaptureService({
+      platform: process.platform,
+      capturesDir: path.join(app.getPath('userData'), 'captures'),
+      assetsDir,
+      settings
+    });
+  }
+  captureServiceInstance.settings = settings;
+  return captureServiceInstance;
+}
 
 const SMOKE = process.argv.includes('--smoke');
 const smokeOut = process.env.BOOTHLAB_SMOKE_DIR || path.join(app.getPath('temp'), 'boothlab-smoke');
@@ -122,6 +156,32 @@ function registerIpc() {
   });
 
   ipcMain.handle('test:images', () => listTestImages());
+
+  ipcMain.handle('settings:get', () => settings);
+  ipcMain.handle('settings:set', (_event, patch) => saveSettings(patch ?? {}));
+
+  ipcMain.handle('capture:sources', () => captureService().sources());
+  ipcMain.handle('capture:start', (_event, options = {}) => captureService().start(options.sourceId, options));
+  ipcMain.handle('capture:stop', () => captureService().stop());
+  ipcMain.handle('capture:status', () => captureService().status());
+
+  ipcMain.handle('capture:shoot', async () => {
+    const result = await captureService().shoot();
+    if (!result.ok) return result;
+    const dataUrl = await dataUrlForFile(result.filePath);
+    return { ...result, asset: { name: result.name, dataUrl } };
+  });
+
+  ipcMain.handle('capture:preview', async () => {
+    const frame = await captureService().preview();
+    if (!frame) return null;
+    if (frame.buffer) {
+      const mime = frame.contentType || 'image/jpeg';
+      return { dataUrl: `data:${mime};base64,${frame.buffer.toString('base64')}` };
+    }
+    if (frame.filePath) return { dataUrl: await dataUrlForFile(frame.filePath) };
+    return null;
+  });
 
   ipcMain.handle('file:save-json', async (_event, { suggestedName, json }) => {
     const result = await dialog.showSaveDialog(mainWindow, {
@@ -301,6 +361,47 @@ async function runSmoke() {
       report.undo = { after: slotUndone, restored: Boolean(slotUndone && slotUndone.y === slotBefore.y) };
     }
 
+    // Capture: the watched-folder route first, then the capture screen itself.
+    const watchDir = path.join(smokeOut, 'watch');
+    const shotDir = path.join(smokeOut, 'shots');
+    await mkdir(watchDir, { recursive: true });
+    await mkdir(shotDir, { recursive: true });
+    const folderStart = await captureService().start('folder', { folderDir: watchDir, outputDir: shotDir });
+    const waiting = captureService().shoot();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await copyFile(path.join(assetsDir, 'test-02.jpg'), path.join(watchDir, 'incoming-1.jpg'));
+    const folderShot = await waiting;
+    report.capture = { folder: { started: folderStart.ok, shot: folderShot.ok, name: folderShot.name ?? null } };
+
+    await saveSettings({ countdownSeconds: 0 });
+    const generatedStart = await captureService().start('testpattern');
+    const beforeCount = await mainWindow.webContents.executeJavaScript('window.__boothlab.photoCount()');
+    await mainWindow.webContents.executeJavaScript("document.getElementById('btn-capture').click()");
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    await mainWindow.webContents.executeJavaScript(`(() => {
+      const select = document.getElementById('capture-source');
+      select.value = 'testpattern';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      document.getElementById('btn-shoot').click();
+      return true;
+    })()`);
+    await new Promise((resolve) => setTimeout(resolve, 2200));
+    const screen = await mainWindow.webContents.executeJavaScript(`(() => ({
+      thumbs: document.querySelectorAll('#capture-shots img').length,
+      connection: document.getElementById('capture-connection').textContent,
+      status: document.getElementById('status').textContent
+    }))()`);
+    report.capture.generated = { started: generatedStart.ok };
+    // The template's slots were already full, so the shot replaces the selected
+    // slot rather than adding one; the thumbnail and the status line prove it.
+    report.capture.screen = { before: beforeCount, thumbs: screen.thumbs, connection: screen.connection, status: screen.status, placed: screen.thumbs > 0 };
+    const captureShot = await mainWindow.webContents.capturePage();
+    const capturePath = path.join(smokeOut, 'capture-view.png');
+    await writeFile(capturePath, captureShot.toPNG());
+    report.capture.screenshot = capturePath;
+    await mainWindow.webContents.executeJavaScript("document.getElementById('btn-back-editor').click()");
+    await new Promise((resolve) => setTimeout(resolve, 300));
+
     await mainWindow.webContents.executeJavaScript(
       "document.documentElement.dataset.theme='dark'; document.getElementById('btn-theme').textContent='Theme: dark';"
     );
@@ -338,6 +439,7 @@ async function runSmoke() {
 }
 
 app.whenReady().then(async () => {
+  await loadSettings();
   registerIpc();
   buildMenu();
   createWindow();

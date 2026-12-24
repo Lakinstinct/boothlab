@@ -5,6 +5,7 @@ import { parseTemplate, validateTemplate, toBoothlabJson } from './template-engi
 import { BoothEditor } from './editor.js';
 import { History } from './history.js';
 import { createThemeController } from './theme.js';
+import { createCaptureView } from './capture.js';
 
 const bridge = window.boothlab;
 
@@ -415,7 +416,17 @@ async function openTemplateFile() {
   await loadTemplate({ file: result.file, name: result.name, json: result.json });
 }
 
+const captureView = createCaptureView({
+  bridge,
+  assignPhoto,
+  getTemplate: () => state.template,
+  getPhotos: () => state.photos,
+  setStatus
+});
+
 function wireToolbar() {
+  el('btn-capture').addEventListener('click', () => captureView.open());
+  el('btn-back-editor').addEventListener('click', () => captureView.close());
   el('btn-add-photo').addEventListener('click', addPhotoToSelectedSlot);
   el('btn-clear-slot').addEventListener('click', clearSelectedSlot);
   el('btn-fit').addEventListener('click', () => editor.fit());
@@ -480,6 +491,10 @@ window.__boothlab = {
   slotState(slotId) {
     const slot = state.template.slots.find((s) => s.id === slotId);
     return slot ? { x: slot.x, y: slot.y, width: slot.width, height: slot.height } : null;
+  },
+
+  photoCount() {
+    return Object.keys(state.photos).length;
   },
 
   photoState(slotId) {

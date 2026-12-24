@@ -13,5 +13,13 @@ contextBridge.exposeInMainWorld('boothlab', {
   testImages: () => ipcRenderer.invoke('test:images'),
   saveJson: (payload) => ipcRenderer.invoke('file:save-json', payload),
   savePng: (payload) => ipcRenderer.invoke('file:save-png', payload),
+  getSettings: () => ipcRenderer.invoke('settings:get'),
+  setSettings: (patch) => ipcRenderer.invoke('settings:set', patch),
+  captureSources: () => ipcRenderer.invoke('capture:sources'),
+  captureStart: (options) => ipcRenderer.invoke('capture:start', options),
+  captureShoot: () => ipcRenderer.invoke('capture:shoot'),
+  capturePreview: () => ipcRenderer.invoke('capture:preview'),
+  captureStop: () => ipcRenderer.invoke('capture:stop'),
+  captureStatus: () => ipcRenderer.invoke('capture:status'),
   onMenu: (handler) => ipcRenderer.on('menu', (_event, action) => handler(action))
 });

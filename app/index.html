@@ -46,6 +46,9 @@
             <button id="btn-undo" title="Undo">Undo</button>
             <button id="btn-redo" title="Redo">Redo</button>
           </div>
+          <div class="group">
+            <button id="btn-capture" title="Open the capture screen">Capture</button>
+          </div>
           <div class="group push">
             <button id="btn-layout" aria-pressed="false" title="Edit slot rectangles">Layout mode</button>
             <button id="btn-save">Save template</button>
@@ -58,6 +61,59 @@
             <canvas id="canvas"></canvas>
           </div>
         </div>
+        <section class="capture" id="capture-view" hidden aria-label="Capture">
+          <header class="capture-head">
+            <div class="group">
+              <button id="btn-back-editor" class="ghost">Back to editor</button>
+              <h1>Capture</h1>
+            </div>
+            <div class="group">
+              <label class="inline" for="capture-source">Source</label>
+              <select id="capture-source"></select>
+              <button id="btn-capture-setup">Set up</button>
+              <span class="pill" id="capture-connection">not connected</span>
+            </div>
+          </header>
+          <div class="capture-body">
+            <div class="live" id="capture-live">
+              <img id="capture-preview" alt="" hidden />
+              <div class="live-placeholder" id="capture-placeholder">No live view. Connect a source, then take a shot.</div>
+              <div class="countdown" id="capture-countdown" hidden></div>
+            </div>
+            <aside class="capture-rail">
+              <div class="section">
+                <div class="section-head"><h2>Shutter</h2></div>
+                <button id="btn-shoot" class="primary shoot">Take the shot</button>
+                <div class="field">
+                  <label for="capture-countdown-seconds">Countdown</label>
+                  <select id="capture-countdown-seconds">
+                    <option value="0">off</option>
+                    <option value="3" selected>3 s</option>
+                    <option value="5">5 s</option>
+                    <option value="10">10 s</option>
+                  </select>
+                </div>
+                <p class="muted" id="capture-detail">Pick a source to see what it will use.</p>
+              </div>
+              <div class="section">
+                <div class="section-head"><h2>Shots</h2><span class="muted" id="capture-shot-count">0</span></div>
+                <div class="shots" id="capture-shots"></div>
+              </div>
+              <div class="section">
+                <div class="section-head"><h2>Source settings</h2></div>
+                <div class="field">
+                  <label for="capture-folder">Folder</label>
+                  <input id="capture-folder" type="text" placeholder="folder to watch" />
+                </div>
+                <div class="field">
+                  <label for="capture-dcc">digiCamControl</label>
+                  <input id="capture-dcc" type="text" placeholder="path to CameraControl.exe" />
+                </div>
+                <button id="btn-capture-save">Save settings</button>
+              </div>
+            </aside>
+          </div>
+        </section>
         <footer class="statusbar">
           <span id="status">Ready</span>
           <span class="muted" id="layout-info"></span>
