@@ -23,6 +23,7 @@ First test build: the app shell, the template engine and the canvas editor.
 - Save template, including which photo sits in which slot.
 - Light, dark and system themes.
 - Nine bundled layouts: one demo strip and eight Photobooth Project collage files under their MIT licence.
+- Caption-safe demo assets: the overlay text is measured to fit its band and the test frames keep their caption centred, so nothing is clipped at 1x, 2x or 4x.
 - Test suites for the expression parser, the template engine, the geometry, the history stack and every bundled template, plus a smoke test that drives the editor with real input events and writes proof images.
 
 ### Known gaps

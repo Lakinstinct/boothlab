@@ -518,17 +518,18 @@ window.__boothlab = {
       await assignPhoto(slots[i].id, images[i]);
     }
     const first = slots[0];
-    if (first && state.photos[first.id]) {
-      state.photos[first.id].zoom = 1.15;
-      state.photos[first.id].panX = 40;
-      const image = editor.photoObjects.get(first.id);
-      if (image) editor.applyPhotoPlacement(first, image, state.photos[first.id]);
-      editor.canvas.requestRenderAll();
+    // Exports are taken with the photo centred at 1x so the shipped PNG shows
+    // the layout as designed; the drag and zoom are exercised after this.
+    const scales = {};
+    for (const multiplier of [1, 2, 4]) {
+      const shot = await editor.exportPNG(multiplier);
+      scales[`${multiplier}x`] = { width: shot.width, height: shot.height, dataUrl: shot.dataUrl };
     }
-    const exported = await editor.exportPNG(1);
+    const exported = scales['1x'];
 
     return {
       second,
+      scales,
       firstSlotId: first ? first.id : null,
       template: state.template.name,
       slots: state.template.slots.length,

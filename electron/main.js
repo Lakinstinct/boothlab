@@ -244,6 +244,18 @@ async function runSmoke() {
       const point = await mainWindow.webContents.executeJavaScript(
         `window.__boothlab.slotScreenPoint(${JSON.stringify(result.firstSlotId)})`
       );
+      // Zoom through the inspector slider first, then drag. At 1x a square photo
+      // in a square slot has no horizontal slack, which is the clamp doing its
+      // job, so the drag has to happen after a zoom to have anywhere to go.
+      await mainWindow.webContents.executeJavaScript(`(() => {
+        document.querySelectorAll('#slot-list button')[0].click();
+        const slider = document.querySelector('#inspector-body input[type=range]');
+        slider.value = '1.6';
+        slider.dispatchEvent(new Event('input', { bubbles: true }));
+        slider.dispatchEvent(new Event('change', { bubbles: true }));
+        return slider.value;
+      })()`);
+      await new Promise((resolve) => setTimeout(resolve, 250));
       const before = await mainWindow.webContents.executeJavaScript(
         `window.__boothlab.photoState(${JSON.stringify(result.firstSlotId)})`
       );
@@ -292,6 +304,16 @@ async function runSmoke() {
     await mainWindow.webContents.executeJavaScript(
       "document.documentElement.dataset.theme='dark'; document.getElementById('btn-theme').textContent='Theme: dark';"
     );
+    if (result.scales) {
+      report.scales = {};
+      for (const [label, shot] of Object.entries(result.scales)) {
+        const b64 = String(shot.dataUrl).split(',')[1] ?? '';
+        const p = path.join(smokeOut, `export-demo-${label}.png`);
+        await writeFile(p, Buffer.from(b64, 'base64'));
+        report.scales[label] = { width: shot.width, height: shot.height, path: p };
+      }
+    }
+
     await new Promise((resolve) => setTimeout(resolve, 300));
     const darkShot = await mainWindow.webContents.capturePage();
     const darkPath = path.join(smokeOut, 'window-dark.png');
