@@ -39,11 +39,13 @@ jobs:
           node-version: 20
       - run: npm ci
       - name: Run the editor smoke test
+        env:
+          BOOTHLAB_SMOKE_DIR: ${{ github.workspace }}/smoke-proof
         run: npm run smoke
       - name: Keep the proof images
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: smoke-proof
-          path: ${{ runner.temp }}/boothlab-smoke
-          if-no-files-found: warn
+          path: smoke-proof
+          if-no-files-found: error
