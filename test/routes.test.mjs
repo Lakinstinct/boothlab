@@ -1,69 +1,71 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chooseRoute, buildSources, parseUsbId, VENDORS } from '../electron/capture/routes.js';
+import { chooseRoute, buildSources, parseUsbId, VENDORS, ROUTE_CHAIN } from '../electron/capture/routes.js';
+
+test('the chain is libgphoto2, then Windows Portable Devices, then video input', () => {
+  assert.deepEqual(ROUTE_CHAIN, ['libgphoto2', 'wpd', 'webcam']);
+});
 
 test('reads a USB vendor and product id out of a Windows device id', () => {
-  assert.deepEqual(parseUsbId('USB\\VID_04B0&PID_0434\\6&1A2B3C4D&0&0000'), { vendorId: '04b0', productId: '0434' });
-  assert.deepEqual(parseUsbId('USB\\VID_04CB&PID_02D2\\x'), { vendorId: '04cb', productId: '02d2' });
+  assert.deepEqual(parseUsbId('USB\\VID_04B0&PID_0434\\6&1A2B'), { vendorId: '04b0', productId: '0434' });
   assert.equal(parseUsbId('not a device id'), null);
   assert.equal(parseUsbId(undefined), null);
 });
 
-test('Linux uses libgphoto2 when it is installed', () => {
-  const decision = chooseRoute({ platform: 'linux', device: { vendorId: '04b0', name: 'Nikon Z6_2' }, tools: { gphoto2: true } });
-  assert.equal(decision.route, 'gphoto2');
+test('a body goes through libgphoto2 when the bundled build is there', () => {
+  const decision = chooseRoute({ platform: 'linux', device: { vendorId: '04b0' }, tools: { libgphoto2: true } });
+  assert.equal(decision.route, 'libgphoto2');
+  assert.equal(decision.step, 1);
   assert.equal(decision.ready, true);
   assert.match(decision.reason, /Nikon/);
 });
 
-test('Linux without gphoto2 says what to install instead of guessing', () => {
-  const decision = chooseRoute({ platform: 'linux', device: { vendorId: '04b0' }, tools: { gphoto2: false } });
-  assert.equal(decision.route, 'gphoto2');
-  assert.equal(decision.ready, false);
-  assert.equal(decision.install, 'gphoto2');
-  assert.match(decision.installHint, /apt install gphoto2/);
-});
-
-test('Windows sends a Nikon or Canon body to digiCamControl', () => {
-  for (const vendorId of ['04b0', '04a9']) {
-    const decision = chooseRoute({ platform: 'win32', device: { vendorId }, tools: { digicamcontrol: true } });
-    assert.equal(decision.route, 'digicamcontrol');
-    assert.equal(decision.ready, true);
-  }
-});
-
-test('Windows without digiCamControl asks for it rather than falling back silently', () => {
-  const decision = chooseRoute({ platform: 'win32', device: { vendorId: '04b0' }, tools: {} });
-  assert.equal(decision.route, 'digicamcontrol');
-  assert.equal(decision.ready, false);
-  assert.equal(decision.install, 'digicamcontrol');
-});
-
-test('a Fujifilm body on Windows goes to the folder route, never a driver swap', () => {
-  const decision = chooseRoute({ platform: 'win32', device: { vendorId: '04cb', name: 'X-H1' }, tools: { digicamcontrol: true } });
-  assert.equal(decision.route, 'folder');
+test('Windows falls to Portable Devices when libgphoto2 is absent', () => {
+  const decision = chooseRoute({ platform: 'win32', device: { vendorId: '04a9' }, tools: { libgphoto2: false, wpd: true } });
+  assert.equal(decision.route, 'wpd');
+  assert.equal(decision.step, 2);
   assert.equal(decision.ready, true);
-  assert.match(decision.reason, /no free tethering driver/);
+  assert.match(decision.reason, /Windows Portable Devices/);
 });
 
-test('an unknown body gets the folder route and is called unknown', () => {
-  const decision = chooseRoute({ platform: 'win32', device: { vendorId: 'ffff', name: 'Mystery Cam' }, tools: { digicamcontrol: true } });
+test('a video input is the last resort and is labelled lower quality', () => {
+  const decision = chooseRoute({ platform: 'win32', device: { vendorId: '04a9' }, tools: { webcam: true } });
+  assert.equal(decision.route, 'webcam');
+  assert.equal(decision.step, 3);
+  assert.match(decision.reason, /Lower quality/);
+});
+
+test('with no route and no video input the folder source is named', () => {
+  const decision = chooseRoute({ platform: 'linux', device: { vendorId: 'ffff' }, tools: {} });
   assert.equal(decision.route, 'folder');
-  assert.match(decision.reason, /not in the known list/);
+  assert.equal(decision.ready, false);
+  assert.match(decision.reason, /watched folder/);
 });
 
-test('the source list always offers the folder and the generated frame', () => {
-  const sources = buildSources({ platform: 'win32', devices: [], tools: {} });
+test('a Fujifilm body on Windows needs the WinUSB driver before libgphoto2 can reach it', () => {
+  const decision = chooseRoute({ platform: 'win32', device: { vendorId: '04cb' }, tools: { libgphoto2: true } });
+  assert.equal(decision.route, 'libgphoto2');
+  assert.equal(decision.ready, false);
+  assert.match(decision.reason, /WinUSB/);
+});
+
+test('libgphoto2 is preferred over Portable Devices on Windows too', () => {
+  const decision = chooseRoute({ platform: 'win32', device: { vendorId: '04b0' }, tools: { libgphoto2: true, wpd: true, webcam: true } });
+  assert.equal(decision.route, 'libgphoto2');
+});
+
+test('the source list carries the utility sources alongside the chain', () => {
+  const sources = buildSources({ platform: 'linux', devices: [], tools: { webcam: true } });
   const ids = sources.map((s) => s.id);
+  assert.ok(ids.includes('webcam'));
   assert.ok(ids.includes('folder'));
   assert.ok(ids.includes('testpattern'));
-  assert.equal(sources.find((s) => s.id === 'testpattern').ready, true);
 });
 
-test('every known vendor has a name and a tethering verdict', () => {
+test('every known vendor has a name and a PTP verdict', () => {
   for (const [id, vendor] of Object.entries(VENDORS)) {
     assert.match(id, /^[0-9a-f]{4}$/);
     assert.equal(typeof vendor.name, 'string');
-    assert.equal(typeof vendor.tetherable, 'boolean');
+    assert.equal(typeof vendor.ptp, 'boolean');
   }
 });

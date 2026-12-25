@@ -32,6 +32,7 @@ app/            renderer: HTML, CSS, editor, template engine, theme
 app/vendor/     Fabric.js, copied from npm so the app has no build step
 app/assets/     bundled demo assets and test frames
 templates/      bundled layout files
+resources/      the bundled camera layer, filled by npm run camera:fetch
 scripts/        test runner and the vendored-file refresh
 test/           node:test suites
 ```

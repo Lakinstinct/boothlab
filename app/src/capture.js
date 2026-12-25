@@ -8,6 +8,7 @@ export function createCaptureView({ bridge, assignPhoto, getTemplate, getPhotos,
   let session = null;
   let previewTimer = null;
   let busy = false;
+  let stream = null;
 
   function nextEmptySlot() {
     const template = getTemplate();
@@ -41,12 +42,28 @@ export function createCaptureView({ bridge, assignPhoto, getTemplate, getPhotos,
   async function refresh() {
     const info = await bridge.captureSources();
     sources = info.sources ?? [];
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const video = devices.filter((d) => d.kind === 'videoinput');
+      if (video.length > 0 && !sources.some((s) => s.id === 'webcam')) {
+        sources.push({
+          id: 'webcam',
+          kind: 'webcam',
+          label: video[0].label || 'Video input',
+          detail: 'A webcam or capture card through the operating system video input. Lower quality than a tethered body: no full-resolution still and no exposure control.',
+          route: 'webcam',
+          step: 3,
+          ready: true
+        });
+      }
+    } catch {
+      // No media device API, or permission denied: the list stays as it is.
+    }
     const preferred = sources.find((s) => s.ready)?.id;
     renderSources(preferred);
     if (info.error) setStatus(info.error);
     const settings = await bridge.getSettings();
     if (settings.folderDir) el('capture-folder').value = settings.folderDir;
-    if (settings.digicamcontrolPath) el('capture-dcc').value = settings.digicamcontrolPath;
     if (settings.countdownSeconds !== undefined) el('capture-countdown-seconds').value = String(settings.countdownSeconds);
     return info;
   }
@@ -57,21 +74,51 @@ export function createCaptureView({ bridge, assignPhoto, getTemplate, getPhotos,
     setConnection('connecting', '');
     const result = await bridge.captureStart({
       sourceId,
-      folderDir: el('capture-folder').value.trim() || undefined,
-      digicamcontrolPath: el('capture-dcc').value.trim() || undefined
+      folderDir: el('capture-folder').value.trim() || undefined
     });
     if (result.ok) {
       session = result;
       setConnection(result.source?.label ? `connected: ${result.source.label}` : 'connected', 'on');
       el('capture-placeholder').textContent = result.status || 'Connected.';
       setStatus(result.status || 'Capture source connected');
-      startPreview();
+      if (result.rendererDriven || result.source?.route === 'webcam') await openWebcam();
+      else startPreview();
     } else {
       session = null;
       setConnection(result.error || 'not connected', 'bad');
       setStatus(result.error || 'Could not connect');
     }
     return result;
+  }
+
+  async function openWebcam() {
+    stopWebcam();
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+      const video = el('capture-video');
+      video.srcObject = stream;
+      video.hidden = false;
+      el('capture-placeholder').hidden = true;
+      el('capture-preview').hidden = true;
+      await video.play().catch(() => {});
+      const track = stream.getVideoTracks()[0];
+      setStatus(`Video input: ${track?.label || 'default device'} (lower quality than a tethered body)`);
+    } catch (error) {
+      setConnection('no video input', 'bad');
+      setStatus(`Could not open a video input: ${error.message}`);
+    }
+  }
+
+  function stopWebcam() {
+    if (stream) {
+      for (const track of stream.getTracks()) track.stop();
+      stream = null;
+    }
+    const video = el('capture-video');
+    if (video) {
+      video.srcObject = null;
+      video.hidden = true;
+    }
   }
 
   function startPreview() {
@@ -125,7 +172,7 @@ export function createCaptureView({ bridge, assignPhoto, getTemplate, getPhotos,
       }
       const seconds = Number(el('capture-countdown-seconds').value || 0);
       await countdown(seconds);
-      const result = await bridge.captureShoot();
+      const result = stream ? await shootWebcam() : await bridge.captureShoot();
       if (!result.ok) {
         setStatus(result.error || 'The shot failed');
         return result;
@@ -145,6 +192,30 @@ export function createCaptureView({ bridge, assignPhoto, getTemplate, getPhotos,
     }
   }
 
+  async function shootWebcam() {
+    const video = el('capture-video');
+    if (!video.videoWidth) return { ok: false, error: 'The video input has no frame yet.' };
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    canvas.getContext('2d').drawImage(video, 0, 0);
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.95);
+    const label = stream?.getVideoTracks()[0]?.label || 'webcam';
+    const result = await bridge.captureWebcamFrame({ dataUrl, label });
+    if (!result.ok) {
+      setStatus(result.error || 'The video frame could not be saved');
+      return result;
+    }
+    const slot = nextEmptySlot();
+    if (slot && result.asset) {
+      await assignPhoto(slot.id, result.asset);
+      setStatus(`Video frame went into slot ${slot.index + 1}`);
+    }
+    addThumb(result.asset ?? { name: result.name, dataUrl: null });
+    el('capture-shot-count').textContent = String(document.querySelectorAll('#capture-shots img').length);
+    return result;
+  }
+
   function addThumb(asset) {
     if (!asset?.dataUrl) return;
     const img = document.createElement('img');
@@ -161,6 +232,7 @@ export function createCaptureView({ bridge, assignPhoto, getTemplate, getPhotos,
 
   async function close() {
     stopPreview();
+    stopWebcam();
     el('capture-view').hidden = true;
     document.querySelector('.app').classList.remove('capture-open');
     await bridge.captureStop();
@@ -177,7 +249,6 @@ export function createCaptureView({ bridge, assignPhoto, getTemplate, getPhotos,
   el('btn-capture-save').addEventListener('click', async () => {
     await bridge.setSettings({
       folderDir: el('capture-folder').value.trim(),
-      digicamcontrolPath: el('capture-dcc').value.trim(),
       countdownSeconds: Number(el('capture-countdown-seconds').value || 0)
     });
     setStatus('Capture settings saved');

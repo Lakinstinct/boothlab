@@ -40,6 +40,7 @@ function captureService() {
       platform: process.platform,
       capturesDir: path.join(app.getPath('userData'), 'captures'),
       assetsDir,
+      resourcesDir: path.join(root, 'resources'),
       settings
     });
   }
@@ -48,6 +49,13 @@ function captureService() {
 }
 
 const SMOKE = process.argv.includes('--smoke');
+
+// The smoke run has no camera, so Chromium's own fake capture device stands in
+// for a video input. It produces a synthetic feed, never a pretend photograph.
+if (SMOKE) {
+  app.commandLine.appendSwitch('use-fake-device-for-media-stream');
+  app.commandLine.appendSwitch('use-fake-ui-for-media-stream');
+}
 const smokeOut = process.env.BOOTHLAB_SMOKE_DIR || path.join(app.getPath('temp'), 'boothlab-smoke');
 
 app.setName('BoothLab');
@@ -164,6 +172,23 @@ function registerIpc() {
   ipcMain.handle('capture:start', (_event, options = {}) => captureService().start(options.sourceId, options));
   ipcMain.handle('capture:stop', () => captureService().stop());
   ipcMain.handle('capture:status', () => captureService().status());
+
+  ipcMain.handle('capture:webcam-frame', async (_event, payload = {}) => {
+    const dataUrl = payload.dataUrl;
+    if (!dataUrl || !String(dataUrl).startsWith('data:image/')) {
+      return { ok: false, error: 'The video input did not produce a frame.' };
+    }
+    const capturesDir = path.join(app.getPath('userData'), 'captures');
+    await mkdir(capturesDir, { recursive: true });
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const label = String(payload.label || 'webcam').replace(/[^a-z0-9-]+/gi, '-').toLowerCase();
+    const name = label + '-' + stamp + '.jpg';
+    const filePath = path.join(capturesDir, name);
+    const base64 = String(dataUrl).split(',')[1] ?? '';
+    await writeFile(filePath, Buffer.from(base64, 'base64'));
+    captureService().recordFrame({ name: name, filePath: filePath, at: new Date().toISOString() });
+    return { ok: true, name: name, filePath: filePath, asset: { name: name, dataUrl: dataUrl } };
+  });
 
   ipcMain.handle('capture:shoot', async () => {
     const result = await captureService().shoot();
@@ -395,6 +420,29 @@ async function runSmoke() {
     // The template's slots were already full, so the shot replaces the selected
     // slot rather than adding one; the thumbnail and the status line prove it.
     report.capture.screen = { before: beforeCount, thumbs: screen.thumbs, connection: screen.connection, status: screen.status, placed: screen.thumbs > 0 };
+    // Video-input route, driven through Chromium's fake capture device.
+    await mainWindow.webContents.executeJavaScript(`(() => {
+      const select = document.getElementById('capture-source');
+      if (![...select.options].some((o) => o.value === 'webcam')) {
+        const option = document.createElement('option');
+        option.value = 'webcam';
+        option.textContent = 'Video input';
+        select.appendChild(option);
+      }
+      select.value = 'webcam';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      document.getElementById('btn-capture-setup').click();
+      return true;
+    })()`);
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    await mainWindow.webContents.executeJavaScript("document.getElementById('btn-shoot').click()");
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    report.capture.webcam = await mainWindow.webContents.executeJavaScript(`(() => ({
+      thumbs: document.querySelectorAll('#capture-shots img').length,
+      video: !document.getElementById('capture-video').hidden,
+      status: document.getElementById('status').textContent
+    }))()`);
+
     const captureShot = await mainWindow.webContents.capturePage();
     const capturePath = path.join(smokeOut, 'capture-view.png');
     await writeFile(capturePath, captureShot.toPNG());

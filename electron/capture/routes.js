@@ -1,26 +1,28 @@
-// Which capture route a body gets. Pure functions: no process, no spawn, so the
-// decision can be tested and reviewed on its own.
+// Which capture route a body gets, and in what order. Pure functions: no
+// process, no spawn, so the chain can be reviewed and tested on its own.
 //
-// Routes:
-//   gphoto2          libgphoto2 through the gphoto2 command line (Linux, macOS)
-//   digicamcontrol   digiCamControl on Windows, which speaks the Nikon and Canon
-//                    vendor protocols over the system USB driver
-//   folder           a watched folder, fed by a tethering app, a capture card or
-//                    a camera's own auto-save
-//   testpattern      a generated frame, for a booth with no camera attached yet
+// The chain, in order:
+//   1. libgphoto2   PTP through the bundled libgphoto2 build (gphoto2 binary)
+//   2. wpd          Windows Portable Devices / WIA, for a body that only
+//                   presents itself as a device
+//   3. webcam       any video input, including a capture card, labelled as the
+//                   lower-quality path
+// Two utility sources sit beside the chain: a watched folder (HDMI capture or
+// camera auto-save) and a generated frame for a machine with no camera.
+
+export const ROUTE_CHAIN = ['libgphoto2', 'wpd', 'webcam'];
 
 export const VENDORS = {
-  '04b0': { name: 'Nikon', tetherable: true },
-  '04a9': { name: 'Canon', tetherable: true },
-  '054c': { name: 'Sony', tetherable: true },
-  '04cb': { name: 'Fujifilm', tetherable: false },
-  '04da': { name: 'Panasonic', tetherable: true },
-  '07b4': { name: 'Olympus', tetherable: true },
-  '04e8': { name: 'Samsung', tetherable: false },
-  '2207': { name: 'DJI', tetherable: false }
+  '04b0': { name: 'Nikon', ptp: true },
+  '04a9': { name: 'Canon', ptp: true },
+  '054c': { name: 'Sony', ptp: true },
+  '04cb': { name: 'Fujifilm', ptp: true, winusbOnWindows: true },
+  '04da': { name: 'Panasonic', ptp: true },
+  '07b4': { name: 'Olympus', ptp: true },
+  '04e8': { name: 'Samsung', ptp: false },
+  '2207': { name: 'DJI', ptp: false }
 };
 
-// "USB\VID_04B0&PID_0434\6&1A2B3C4D&0&0000" -> { vendorId: '04b0', productId: '0434' }
 export function parseUsbId(deviceId) {
   if (typeof deviceId !== 'string') return null;
   const match = deviceId.match(/VID_([0-9A-Fa-f]{4})&PID_([0-9A-Fa-f]{4})/);
@@ -33,62 +35,6 @@ export function vendorFor(device) {
   return VENDORS[device.vendorId] ?? null;
 }
 
-// Decide the route for one device on one platform.
-// tools: { gphoto2: boolean, digicamcontrol: boolean }
-export function chooseRoute({ platform, device, tools = {} }) {
-  const vendor = vendorFor(device);
-  const isWindows = platform === 'win32';
-
-  if (!isWindows) {
-    if (tools.gphoto2) {
-      return {
-        route: 'gphoto2',
-        ready: true,
-        reason: `${vendor ? vendor.name : 'Body'} on ${platformLabel(platform)} is captured through libgphoto2.`
-      };
-    }
-    return {
-      route: 'gphoto2',
-      ready: false,
-      install: 'gphoto2',
-      reason: 'libgphoto2 is not installed, so the camera cannot be reached yet.',
-      installHint: 'Install gphoto2 with your package manager (for example: sudo apt install gphoto2).'
-    };
-  }
-
-  // Windows.
-  if (vendor && vendor.tetherable) {
-    if (tools.digicamcontrol) {
-      return {
-        route: 'digicamcontrol',
-        ready: true,
-        reason: `${vendor.name} body on Windows is captured through digiCamControl.`
-      };
-    }
-    return {
-      route: 'digicamcontrol',
-      ready: false,
-      install: 'digicamcontrol',
-      reason: `${vendor.name} body on Windows needs digiCamControl, which is not installed yet.`,
-      installHint: 'Download digiCamControl from its GitHub releases page and point BoothLab at CameraControl.exe.'
-    };
-  }
-
-  if (vendor && !vendor.tetherable) {
-    return {
-      route: 'folder',
-      ready: true,
-      reason: `${vendor.name} bodies have no free tethering driver on Windows, so use a folder source fed by HDMI capture or the camera maker's auto-save.`
-    };
-  }
-
-  return {
-    route: 'folder',
-    ready: true,
-    reason: 'This body is not in the known list, so it gets the folder route rather than a guess. Feed the folder from a tethering app or a capture card.'
-  };
-}
-
 export function platformLabel(platform) {
   if (platform === 'win32') return 'Windows';
   if (platform === 'darwin') return 'macOS';
@@ -96,9 +42,66 @@ export function platformLabel(platform) {
   return platform;
 }
 
-// The source list the capture screen shows: every detected body, the folder
-// source, and the generated source. Folder and test pattern are always offered.
-export function buildSources({ platform, devices = [], tools = {} }) {
+// tools: { libgphoto2: boolean, wpd: boolean, webcam: boolean }
+//   libgphoto2  the bundled gphoto2 binary is present and runnable
+//   wpd         Windows Portable Devices is available (Windows only)
+//   webcam      at least one video input is visible
+export function chooseRoute({ platform, device, tools = {} }) {
+  const vendor = vendorFor(device);
+  const isWindows = platform === 'win32';
+  const name = vendor ? vendor.name : 'This body';
+
+  if (tools.libgphoto2) {
+    if (isWindows && vendor?.winusbOnWindows) {
+      return {
+        route: 'libgphoto2',
+        step: 1,
+        ready: false,
+        reason: `${name} on Windows needs its USB driver replaced with WinUSB before libgphoto2 can reach it.`,
+        installHint: 'Use the bundled WinUSB driver swap, then reconnect the body. Until then the webcam route is the fallback.'
+      };
+    }
+    return {
+      route: 'libgphoto2',
+      step: 1,
+      ready: true,
+      reason: `${vendor ? name : 'Body'} over PTP through the bundled libgphoto2.`
+    };
+  }
+
+  if (isWindows && tools.wpd) {
+    return {
+      route: 'wpd',
+      step: 2,
+      ready: true,
+      reason: `${vendor ? name : 'Body'} through Windows Portable Devices, because libgphoto2 is not present.`
+    };
+  }
+
+  if (tools.webcam) {
+    return {
+      route: 'webcam',
+      step: 3,
+      ready: true,
+      reason: 'No tethering route is available, so this uses a video input. Lower quality: no full-resolution still and no exposure control.'
+    };
+  }
+
+  return {
+    route: 'folder',
+    step: 0,
+    ready: false,
+    reason: 'No tethering route and no video input, so feed a watched folder from a tethering app or a capture card.',
+    installHint: 'Set a folder to watch in capture settings.'
+  };
+}
+
+// The chain as one line, for the capture screen.
+export function describeChain() {
+  return 'libgphoto2 over PTP, then Windows Portable Devices, then any video input as the lower-quality path.';
+}
+
+export function buildSources({ platform, devices = [], tools = {}, webcams = [] }) {
   const sources = devices.map((device, index) => {
     const decision = chooseRoute({ platform, device, tools });
     return {
@@ -107,12 +110,24 @@ export function buildSources({ platform, devices = [], tools = {} }) {
       label: device.name || device.model || 'Camera',
       detail: decision.reason,
       route: decision.route,
+      step: decision.step,
       ready: decision.ready,
-      install: decision.install ?? null,
       installHint: decision.installHint ?? null,
       device
     };
   });
+
+  if (webcams.length > 0 || tools.webcam) {
+    sources.push({
+      id: 'webcam',
+      kind: 'webcam',
+      label: webcams[0]?.label || 'Video input',
+      detail: 'A webcam or capture card through the operating system video input. Lower quality than a tethered body: no full-resolution still and no exposure control.',
+      route: 'webcam',
+      step: 3,
+      ready: true
+    });
+  }
 
   sources.push({
     id: 'folder',
@@ -120,6 +135,7 @@ export function buildSources({ platform, devices = [], tools = {} }) {
     label: 'Watched folder',
     detail: 'Takes the newest image that appears in a folder. Use it with a tethering app, a capture card or camera auto-save.',
     route: 'folder',
+    step: 0,
     ready: true
   });
 
@@ -129,6 +145,7 @@ export function buildSources({ platform, devices = [], tools = {} }) {
     label: 'Generated frame (no camera)',
     detail: 'Produces a frame from the bundled test images so the capture path can be used and tested without a camera.',
     route: 'testpattern',
+    step: 0,
     ready: true
   });
 

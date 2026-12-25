@@ -11,7 +11,8 @@
     "start": "electron .",
     "smoke": "electron . --smoke",
     "test": "node scripts/run-tests.mjs",
-    "vendor:fabric": "node scripts/vendor-fabric.mjs"
+    "vendor:fabric": "node scripts/vendor-fabric.mjs",
+    "camera:fetch": "node scripts/fetch-camera-layer.mjs"
   },
   "devDependencies": {
     "electron": "45.8.2",

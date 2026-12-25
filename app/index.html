@@ -77,6 +77,7 @@
           <div class="capture-body">
             <div class="live" id="capture-live">
               <img id="capture-preview" alt="" hidden />
+              <video id="capture-video" playsinline muted hidden></video>
               <div class="live-placeholder" id="capture-placeholder">No live view. Connect a source, then take a shot.</div>
               <div class="countdown" id="capture-countdown" hidden></div>
             </div>
@@ -105,10 +106,7 @@
                   <label for="capture-folder">Folder</label>
                   <input id="capture-folder" type="text" placeholder="folder to watch" />
                 </div>
-                <div class="field">
-                  <label for="capture-dcc">digiCamControl</label>
-                  <input id="capture-dcc" type="text" placeholder="path to CameraControl.exe" />
-                </div>
+                <p class="muted" id="capture-chain">Route order: libgphoto2 over PTP, then Windows Portable Devices, then a video input.</p>
                 <button id="btn-capture-save">Save settings</button>
               </div>
             </aside>

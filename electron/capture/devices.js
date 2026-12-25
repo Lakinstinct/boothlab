@@ -1,13 +1,51 @@
-// Device discovery. Every parser is separate from the command that produces the
-// text, so the parsing can be tested without a camera or a Windows machine.
+// Device discovery and tool resolution. The parsers are separate from the
+// commands that produce their text, so they can be tested without a camera, a
+// Windows machine, or libgphoto2 installed.
 
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { access } from 'node:fs/promises';
+import path from 'node:path';
 import { parseUsbId } from './routes.js';
 
 const run = promisify(execFile);
 
-// `gphoto2 --auto-detect` prints a fixed-width table after a dashed rule.
+const BINARY = process.platform === 'win32' ? 'gphoto2.exe' : 'gphoto2';
+
+// The bundled build lives beside the app, never on the system path by default:
+//   resources/camera/<platform>/gphoto2[.exe]
+// A build-time script fills that folder; BOOTHLAB_GPHOTO2 overrides it for
+// development and for the tests.
+export function bundledBinaryPath({ platform, resourcesDir }) {
+  return path.join(resourcesDir, 'camera', platform, BINARY);
+}
+
+export async function resolveGphoto2({ platform, resourcesDir, env = process.env } = {}) {
+  const candidates = [];
+  if (env.BOOTHLAB_GPHOTO2) candidates.push({ path: env.BOOTHLAB_GPHOTO2, source: 'environment' });
+  if (resourcesDir) candidates.push({ path: bundledBinaryPath({ platform, resourcesDir }), source: 'bundled' });
+  candidates.push({ path: BINARY, source: 'system' });
+
+  for (const candidate of candidates) {
+    if (candidate.source === 'system') {
+      try {
+        await run(candidate.path, ['--version'], { timeout: 4000 });
+        return { ...candidate, ok: true };
+      } catch {
+        continue;
+      }
+    }
+    try {
+      await access(candidate.path);
+      await run(candidate.path, ['--version'], { timeout: 4000 });
+      return { ...candidate, ok: true };
+    } catch {
+      continue;
+    }
+  }
+  return { path: null, source: null, ok: false };
+}
+
 export function parseGphoto2AutoDetect(text) {
   if (typeof text !== 'string') return [];
   const lines = text.split(/\r?\n/);
@@ -25,7 +63,6 @@ export function parseGphoto2AutoDetect(text) {
   return devices;
 }
 
-// Windows: Win32_PnPEntity rows for cameras and imaging devices.
 export function parseWindowsCameras(rows) {
   if (!Array.isArray(rows)) return [];
   const devices = [];
@@ -46,52 +83,61 @@ export function parseWindowsCameras(rows) {
   return devices;
 }
 
-const WINDOWS_QUERY = [
+// Windows Portable Devices: a WIA device manager query tells us whether the
+// platform can see any imaging device at all.
+export function parseWiaDevices(text) {
+  if (typeof text !== 'string') return [];
+  return text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0 && !/^Type\s*[:=]/i.test(line));
+}
+
+const WINDOWS_CAMERA_QUERY = [
   '-NoProfile',
   '-NonInteractive',
   '-Command',
   "Get-CimInstance Win32_PnPEntity | Where-Object { $_.PNPClass -eq 'Camera' -or $_.PNPClass -eq 'Image' } | Select-Object Name,DeviceID,PNPClass | ConvertTo-Json -Compress"
 ].join(' ');
 
-export async function discoverTools(platform) {
-  const tools = { gphoto2: false, digicamcontrol: false, digicamcontrolPath: null };
-  if (platform !== 'win32') {
-    try {
-      await run('gphoto2', ['--version'], { timeout: 4000 });
-      tools.gphoto2 = true;
-    } catch {
-      tools.gphoto2 = false;
-    }
-    return tools;
-  }
-  // Windows: digiCamControl is a desktop app; look for its usual install folder
-  // and for a configured path. The service passes the configured path in.
-  return tools;
-}
+const WINDOWS_WIA_QUERY = [
+  '-NoProfile',
+  '-NonInteractive',
+  '-Command',
+  "$dm = New-Object -ComObject WIA.DeviceManager; $dm.DeviceInfos | ForEach-Object { $_.Properties | Where-Object { $_.Name -eq 'Name' } | ForEach-Object { $_.Value } }"
+].join(' ');
 
-export async function discoverDevices({ platform, digicamcontrolPath = null, tools = {} } = {}) {
-  const found = { devices: [], tools: { ...tools }, platform };
+export async function discoverDevices({ platform, resourcesDir, env = process.env, gphoto2 } = {}) {
+  const result = { devices: [], tools: { libgphoto2: false, wpd: false, webcam: false }, platform, error: null, gphoto2: null };
+
+  const resolved = gphoto2 ?? (await resolveGphoto2({ platform, resourcesDir, env }));
+  result.gphoto2 = resolved;
+  result.tools.libgphoto2 = Boolean(resolved.ok);
+
   if (platform === 'win32') {
     try {
-      const { stdout } = await run('powershell.exe', WINDOWS_QUERY.split(' '), { timeout: 8000, windowsHide: true });
+      const { stdout } = await run('powershell.exe', WINDOWS_CAMERA_QUERY.split(' '), { timeout: 8000, windowsHide: true });
       const parsed = stdout.trim() ? JSON.parse(stdout) : [];
-      const rows = Array.isArray(parsed) ? parsed : [parsed];
-      found.devices = parseWindowsCameras(rows);
+      result.devices = parseWindowsCameras(Array.isArray(parsed) ? parsed : [parsed]);
     } catch (error) {
-      found.error = `Could not list cameras: ${error.message}`;
+      result.error = `Could not list cameras: ${error.message}`;
     }
-    found.tools.digicamcontrol = Boolean(digicamcontrolPath);
-    found.tools.digicamcontrolPath = digicamcontrolPath;
-    return found;
+    try {
+      const { stdout } = await run('powershell.exe', WINDOWS_WIA_QUERY.split(' '), { timeout: 8000, windowsHide: true });
+      result.tools.wpd = parseWiaDevices(stdout).length > 0;
+    } catch {
+      result.tools.wpd = false;
+    }
+    return result;
   }
 
-  if (found.tools.gphoto2) {
+  if (result.tools.libgphoto2) {
     try {
-      const { stdout } = await run('gphoto2', ['--auto-detect'], { timeout: 8000 });
-      found.devices = parseGphoto2AutoDetect(stdout);
+      const { stdout } = await run(resolved.path, ['--auto-detect'], { timeout: 8000 });
+      result.devices = parseGphoto2AutoDetect(stdout);
     } catch (error) {
-      found.error = `Could not list cameras: ${error.message}`;
+      result.error = `Could not list cameras: ${error.message}`;
     }
   }
-  return found;
+  return result;
 }

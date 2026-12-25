@@ -4,7 +4,7 @@
 
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, access } from 'node:fs/promises';
 import path from 'node:path';
 
 const run = promisify(execFile);
@@ -40,6 +40,9 @@ export class Gphoto2Driver {
     const target = path.join(this.outputDir, `capture-${stamp}.jpg`);
     try {
       await run(this.binary, ['--capture-image-and-download', '--force-overwrite', '--filename', target], { timeout: 60000 });
+      // The command can exit clean while the body refused the shot, so the file
+      // is what proves the capture.
+      await access(target);
       return { ok: true, filePath: target, name: path.basename(target) };
     } catch (error) {
       return { ok: false, error: `Capture failed: ${error.stderr || error.message}` };

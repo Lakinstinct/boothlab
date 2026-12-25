@@ -19,6 +19,7 @@ contextBridge.exposeInMainWorld('boothlab', {
   captureStart: (options) => ipcRenderer.invoke('capture:start', options),
   captureShoot: () => ipcRenderer.invoke('capture:shoot'),
   capturePreview: () => ipcRenderer.invoke('capture:preview'),
+  captureWebcamFrame: (payload) => ipcRenderer.invoke('capture:webcam-frame', payload),
   captureStop: () => ipcRenderer.invoke('capture:stop'),
   captureStatus: () => ipcRenderer.invoke('capture:status'),
   onMenu: (handler) => ipcRenderer.on('menu', (_event, action) => handler(action))

@@ -1,0 +1,8 @@
+{
+  "note": "Fill an entry per platform to bundle the camera layer. The script refuses to unpack an archive whose sha256 does not match.",
+  "platforms": {
+    "win32": { "url": null, "sha256": null, "archive": null },
+    "linux": { "url": null, "sha256": null, "archive": null },
+    "darwin": { "url": null, "sha256": null, "archive": null }
+  }
+}
